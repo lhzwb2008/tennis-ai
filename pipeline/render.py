@@ -9,6 +9,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from pipeline.brand import Brand
+from pipeline.brand import get as get_brand
 from pipeline.metrics import Analysis
 from pipeline.pose import Track
 
@@ -18,8 +20,6 @@ MAGENTA = (220, 70, 255)
 LIME = (90, 255, 170)
 BALL = (60, 240, 230)
 WHITE = (255, 255, 255)
-TEAL = (166, 184, 20)  # brand #14b8a6
-ICON = Path(__file__).resolve().parents[1] / "web" / "static" / "icon.png"
 
 # (a, b, colour): left limbs cyan, right limbs magenta, torso lime.
 BONES = [
@@ -67,14 +67,14 @@ def _sprite(text: str, size: int, color: tuple[int, int, int]) -> np.ndarray:
     return np.asarray(img)
 
 
-@lru_cache(maxsize=4)
-def _icon(size: int) -> np.ndarray | None:
+@lru_cache(maxsize=8)
+def _icon(path: Path | None, size: int) -> np.ndarray | None:
     """Brand icon as RGBA, same layout as text sprites."""
-    if not ICON.is_file():
+    if path is None or not path.is_file():
         return None
     from PIL import Image
 
-    img = Image.open(ICON).convert("RGBA").resize((size, size), Image.LANCZOS)
+    img = Image.open(path).convert("RGBA").resize((size, size), Image.LANCZOS)
     return np.asarray(img)
 
 
@@ -116,12 +116,12 @@ def speed_color(kmh: float) -> tuple[int, int, int]:
 
 
 class Renderer:
-    def __init__(self, track: Track, ana: Analysis, size: tuple[int, int], brand: str = "涨球乐"):
+    def __init__(self, track: Track, ana: Analysis, size: tuple[int, int], brand: Brand | str | None = None):
         self.track = track
         self.ana = ana
         self.size = (int(size[0]), int(size[1]))
         self.s = self.size[1] / float(track.height)
-        self.brand = brand
+        self.brand = brand if isinstance(brand, Brand) else get_brand(brand)
         self.contacts = {sw.contact_i: sw for sw in ana.swings}
         self.swing_at = np.zeros(track.n, dtype=np.int32)  # swings completed so far
         for sw in ana.swings:
@@ -241,14 +241,15 @@ class Renderer:
         pad = int(14 * base)
         pw, ph = int(250 * base), int(118 * base)
         _panel(img, pad, pad, pad + pw, pad + ph)
-        cv2.line(img, (pad, pad), (pad + pw, pad), TEAL, max(2, int(2 * base)))
+        b = self.brand
+        cv2.line(img, (pad, pad), (pad + pw, pad), b.accent, max(2, int(2 * base)))
         x, y = pad + int(12 * base), pad + int(10 * base)
-        icon = _icon(int(20 * base))
+        icon = _icon(b.icon, int(20 * base))
         if icon is not None:
             _blit(img, icon, x, y - int(1 * base))
-            text(img, self.brand, x + icon.shape[1] + int(6 * base), y, int(16 * base), WHITE)
+            text(img, b.name, x + icon.shape[1] + int(6 * base), y, int(16 * base), b.title_color)
         else:
-            text(img, self.brand, x, y, int(16 * base), WHITE)
+            text(img, b.name, x, y, int(15 * base), b.title_color)
         y += int(26 * base)
         v = float(self.kmh[i])
         col = speed_color(v)

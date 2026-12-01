@@ -1,5 +1,5 @@
 [Unit]
-Description=涨球乐 AI 挥拍测评 v3
+Description=QIDO TENNIS AI 智能测评 v3
 After=network.target
 
 [Service]

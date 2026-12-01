@@ -1,4 +1,4 @@
-"""涨球乐 AI 挥拍测评: upload training video(s), get a skeleton video and a written report."""
+"""QIDO TENNIS AI: upload training video(s), get a skeleton video and a written report."""
 
 from __future__ import annotations
 
@@ -15,14 +15,17 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from pipeline import brand as brands  # noqa: E402
 from pipeline import cursor_client, oss  # noqa: E402
+from pipeline.env import env  # noqa: E402
 from pipeline.job import Job, get_model  # noqa: E402
 from pipeline.report import TECHNIQUES  # noqa: E402
 
@@ -70,7 +73,8 @@ def _run(job_id: str) -> None:
     _set(job_id, status="running", stage="pose", progress=2, message="开始识别骨骼…", started=time.time())
     try:
         videos = [(Path(p), v) for p, v in job["videos"]]
-        Job(job_dir, videos, job["technique"], job.get("player") or "", lambda p: _set(job_id, **p)).run()
+        Job(job_dir, videos, job["technique"], job.get("player") or "", lambda p: _set(job_id, **p),
+            brand=job.get("brand") or brands.DEFAULT).run()
         _set(job_id, status="done", stage="done", progress=100, message="完成",
              elapsed_s=round(time.time() - job["started"], 1))
     except Exception as exc:  # noqa: BLE001
@@ -119,7 +123,8 @@ def _queue_position(job_id: str) -> int:
     return waiting.index(job_id) + 1 if job_id in waiting else 0
 
 
-def _submit(videos: list[tuple[str, str | None]], technique: str, player: str, job_id: str, keep: bool = False) -> dict:
+def _submit(videos: list[tuple[str, str | None]], technique: str, player: str, job_id: str, keep: bool = False,
+            brand: str = brands.DEFAULT) -> dict:
     with _lock:
         _jobs[job_id] = {
             "id": job_id,
@@ -129,6 +134,7 @@ def _submit(videos: list[tuple[str, str | None]], technique: str, player: str, j
             "message": "排队中…",
             "technique": technique,
             "player": player,
+            "brand": brand,
             "videos": videos,
             "keep_source": keep,
             "created_at": _now(),
@@ -145,7 +151,14 @@ def _check_id(job_id: str) -> Path:
     return JOBS_DIR / job_id
 
 
-app = FastAPI(title="涨球乐 AI 挥拍测评")
+app = FastAPI(title="QIDO TENNIS AI")
+# Browser clients on other sites (e.g. the 涨球乐 web app). WeChat mini programs do not need CORS.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[o.strip() for o in env("CORS_ORIGINS", "https://yqchen.blog").split(",") if o.strip()],
+    allow_methods=["GET", "POST"],
+    allow_headers=["*"],
+)
 
 if os.environ.get("TENNIS_AI_NO_WORKER") != "1":
     _recover()
@@ -158,7 +171,7 @@ def health():
     with _lock:
         busy = sum(1 for j in _jobs.values() if j.get("status") in ("queued", "running"))
     return {"ok": True, "version": VERSION, "sample": SAMPLE.is_file(), "jobs_in_queue": busy,
-            "ai": cursor_client.available(), "techniques": TECHNIQUES}
+            "ai": cursor_client.available(), "techniques": TECHNIQUES, "brands": list(brands.BRANDS)}
 
 
 async def _save_upload(up: UploadFile, dst: Path) -> None:
@@ -183,8 +196,10 @@ async def analyze(
     technique: str = Form(default="auto"),
     player: str = Form(default=""),
     sample: str = Form(default="0"),
+    brand: str = Form(default=brands.DEFAULT),
 ):
     technique = technique if technique in TECHNIQUES else "auto"
+    brand = brands.get(brand).key
     player = player.strip()[:30]
     job_id = uuid.uuid4().hex[:12]
     job_dir = JOBS_DIR / job_id
@@ -193,7 +208,7 @@ async def analyze(
         if not SAMPLE.is_file():
             raise HTTPException(400, "服务器上没有样例视频")
         job_dir.mkdir(parents=True)
-        return _submit([(str(SAMPLE), "side")], technique, player or "样例学员", job_id, keep=True)
+        return _submit([(str(SAMPLE), "side")], technique, player or "样例学员", job_id, keep=True, brand=brand)
 
     uploads = [(u, v) for u, v in ((side, "side"), (back, "back")) if u is not None and u.filename]
     if not uploads:
@@ -211,7 +226,7 @@ async def analyze(
     except HTTPException:
         shutil.rmtree(job_dir, ignore_errors=True)
         raise
-    return _submit(videos, technique, player, job_id)
+    return _submit(videos, technique, player, job_id, brand=brand)
 
 
 @app.get("/api/jobs")
@@ -244,27 +259,39 @@ def job_status(job_id: str):
     return job
 
 
-def _public_report(job_id: str, r: dict) -> dict:
+def _public_report(job_id: str, r: dict, base: str) -> dict:
+    """Absolute URLs so the website and the mini program can use the same response."""
+    files = f"{base}jobs/{job_id}/"
+    root = JOBS_DIR / job_id
     for v in r.get("views") or []:
         if v.get("video"):
-            v["video_url"] = f"jobs/{job_id}/{v['video']}"
+            v["video_url"] = files + v["video"]
             if v.get("video_oss_key") and oss.configured():
                 try:
                     v["video_url"] = oss.sign_url(v["video_oss_key"])
                 except Exception:  # noqa: BLE001
                     pass
+            for s in v["data"].get("swings") or []:
+                for phase in ("takeback", "contact", "follow"):
+                    name = f"{v['tag']}_s{int(s['index']):02d}_{phase}.jpg"
+                    if (root / name).is_file():
+                        s[f"{phase}_image_url"] = files + name
         if v.get("cover"):
-            v["cover_url"] = f"jobs/{job_id}/{v['cover']}"
+            v["cover_url"] = files + v["cover"]
     return r
 
 
+def _base(request: Request) -> str:
+    return env("PUBLIC_BASE_URL").rstrip("/") + "/" if env("PUBLIC_BASE_URL") else str(request.base_url)
+
+
 @app.get("/api/jobs/{job_id}/report")
-def job_report(job_id: str):
+def job_report(job_id: str, request: Request):
     path = _check_id(job_id) / "report.json"
     if not path.is_file():
         raise HTTPException(404, "报告还没生成")
     r = json.loads(path.read_text(encoding="utf-8"))
-    return JSONResponse(_public_report(job_id, r), headers={"Cache-Control": "no-store"})
+    return JSONResponse(_public_report(job_id, r, _base(request)), headers={"Cache-Control": "no-store"})
 
 
 @app.post("/api/jobs/{job_id}/ai")
@@ -286,11 +313,6 @@ def job_file(job_id: str, name: str):
     if target.parent != root or not target.is_file() or target.suffix not in (".mp4", ".jpg"):
         raise HTTPException(404, "文件不存在")
     return FileResponse(target, headers={"Cache-Control": "public, max-age=86400"})
-
-
-@app.get("/icon.png")
-def icon():
-    return FileResponse(STATIC / "icon.png", media_type="image/png", headers={"Cache-Control": "public, max-age=604800"})
 
 
 @app.get("/")

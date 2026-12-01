@@ -16,6 +16,7 @@ import cv2
 import numpy as np
 
 from pipeline import oss
+from pipeline.brand import get as get_brand
 from pipeline.env import ROOT, env_float
 from pipeline.metrics import analyze_track
 from pipeline.pose import PoseModel, Track, build_track, default_weights, fix_back_laterality, select_player
@@ -25,7 +26,6 @@ from pipeline.report import TECHNIQUES, merge_hexagon, write_report
 
 ProgressCb = Callable[[dict], None]
 ANALYSIS_MAX_FPS = 60.0
-BRAND = "涨球乐"
 
 _MODEL: PoseModel | None = None
 _MODEL_LOCK = threading.Lock()
@@ -126,9 +126,9 @@ def pose_pass(path: Path, view_hint: str | None, on_frac: Callable[[float], None
     return track, meta
 
 
-def render_pass(path: Path, stride: int, track: Track, ana, out_dir: Path, tag: str, on_frac) -> dict:
+def render_pass(path: Path, stride: int, track: Track, ana, out_dir: Path, tag: str, on_frac, brand: str = "qido") -> dict:
     size = output_size(track.width, track.height)
-    renderer = Renderer(track, ana, size, brand=BRAND)
+    renderer = Renderer(track, ana, size, brand=brand)
     video = out_dir / f"skeleton_{tag}.mp4"
     proc = open_encoder(video, size[0], size[1], track.fps)
     want: dict[int, str] = {}
@@ -177,7 +177,7 @@ class Job:
     """Writes report.json as each stage lands so the page can show data before the AI text."""
 
     def __init__(self, job_dir: Path, videos: list[tuple[Path, str | None]], technique: str, player: str,
-                 progress: ProgressCb):
+                 progress: ProgressCb, brand: str = "qido"):
         self.dir = job_dir
         self.videos = videos
         self.technique = technique if technique in TECHNIQUES else "auto"
@@ -190,6 +190,7 @@ class Job:
             "player": player,
             "technique": self.technique,
             "technique_label": TECHNIQUES[self.technique],
+            "brand": get_brand(brand).key,
             "views": [],
             "ai": {"status": "pending"},
             "timings": {},
@@ -269,7 +270,7 @@ class Job:
                 self.progress({"stage": "render", "progress": int(62 + 28 * (k + f) / n),
                                "message": "正在生成骨骼视频，AI 同时在写报告…"})
 
-            out = render_pass(path, meta["stride"], track, ana, self.dir, tag, frac)
+            out = render_pass(path, meta["stride"], track, ana, self.dir, tag, frac, self.report["brand"])
             with self.lock:
                 self.report["views"][k]["video"] = out["video"]
                 self.report["views"][k]["cover"] = out["cover"]
