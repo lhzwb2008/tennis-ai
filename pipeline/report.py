@@ -5,9 +5,13 @@ from __future__ import annotations
 import json
 import re
 
-from pipeline import cursor_client
+import numpy as np
 
-DIMENSIONS = ("引拍", "击球点", "挥拍速度", "重心", "随挥")
+from pipeline import cursor_client
+from pipeline.hexagon import DIMENSIONS as HEX
+from pipeline.hexagon import overall
+
+DIMENSIONS = tuple(name for _, name, _ in HEX)
 TECHNIQUES = {
     "auto": "自动识别",
     "forehand": "正手定点球",
@@ -32,6 +36,7 @@ def _compact(view: dict) -> dict:
                 "膝角_击球": s["knee_contact"],
                 "重心": s["cog_level"],
                 "引拍幅度": s["takeback_level"],
+                "预估球速km/h": s.get("ball_kmh"),
             }
         )
     return {
@@ -44,26 +49,44 @@ def _compact(view: dict) -> dict:
     }
 
 
+def merge_hexagon(views: list[dict]) -> list[dict]:
+    """Average each dimension over the camera views that could score it, weighted by swing count."""
+    out = []
+    for i, (key, name, short) in enumerate(HEX):
+        vals, ws, basis = [], [], ""
+        for v in sorted(views, key=lambda v: -len(v["swings"])):
+            d = (v.get("hexagon") or [])[i] if len(v.get("hexagon") or []) > i else {}
+            if d.get("score") is not None:
+                vals.append(d["score"])
+                ws.append(max(1, len(v["swings"])))
+            basis = basis or d.get("basis") or ""
+        sc = round(float(np.average(vals, weights=ws)), 1) if vals else None
+        out.append({"key": key, "name": name, "short": short, "score": sc, "basis": basis})
+    return out
+
+
 def build_prompt(views: list[dict], technique: str, player: str = "") -> str:
     data = json.dumps([_compact(v) for v in views], ensure_ascii=False, separators=(",", ":"))
+    hexa = merge_hexagon(views)
+    radar = json.dumps([{"维度": d["name"], "分": d["score"], "依据": d["basis"]} for d in hexa], ensure_ascii=False, separators=(",", ":"))
     who = f"学员：{player}。" if player else ""
-    dims = "、".join(DIMENSIONS)
-    return f"""你是琪哆网球俱乐部的资深教练。下面是 AI 从训练录像里测出来的骨骼数据，请据此写一份测评报告。
+    return f"""你是资深网球教练。下面是从训练录像里测出来的骨骼数据和六维评分，请据此写一份测评报告。
 不要读写文件，不要运行任何命令，直接回答。
 
 {who}训练内容：{TECHNIQUES.get(technique, "定点球")}。
-数据说明：肘角单位是度（180 为伸直）；手腕速度按机位距离换算，是估算值；重心分 5 级（非常稳定→非常不稳定）；引拍幅度分 3 级（充分/正常/不足）。
-数据：{data}
+数据说明：肘角单位是度（180 为伸直）；手腕速度、预估球速是按机位距离换算的估算值；重心分 5 级（非常稳定→非常不稳定）；引拍幅度分 3 级（充分/正常/不足）。
+六维评分（1–5 分，已由测量算好，不要改分）：{radar}
+逐拍数据：{data}
 
 要求：
 - 只根据数据写，数据里没有的不要编。引用 1–3 个关键数字即可，不要罗列全部。
 - 语气鼓励、具体，学员和家长都能看懂。短句，大白话。
 - NTRP 按定点球技术动作给出一个保守估计（如 2.5、3.0），宁低勿高。
-- 5 个维度（{dims}）各给 1–5 分（可 0.5 一档）和一句话点评；总分为 5 分制。
+- 六个维度各写一句点评，说清看到了什么、怎么改；分数为空的维度写"这次数据不够"。
 - 课包推荐 2–3 条，写清练什么、练多久。
 
 只输出 JSON，不要 markdown：
-{{"ntrp":"3.0","ntrp_note":"一句话说明依据","score":3.5,"headline":"20 字以内的一句话结论","summary":"100–160 字总评","dimensions":[{{"name":"引拍","score":3.5,"comment":"…"}}],"strengths":["…"],"problems":["…"],"drills":["…"],"courses":[{{"name":"…","detail":"…"}}]}}"""
+{{"ntrp":"3.0","ntrp_note":"一句话说明依据","headline":"20 字以内的一句话结论","summary":"100–160 字总评","dimensions":[{{"name":"{DIMENSIONS[0]}","comment":"…"}}],"strengths":["…"],"problems":["…"],"drills":["…"],"courses":[{{"name":"…","detail":"…"}}]}}"""
 
 
 def parse(text: str) -> dict | None:
@@ -85,29 +108,23 @@ def parse(text: str) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
-def _score(v, lo=0.0, hi=5.0) -> float | None:
-    try:
-        x = float(v)
-    except (TypeError, ValueError):
-        return None
-    return round(min(hi, max(lo, x)) * 2) / 2
-
-
 def _lines(v, limit=5) -> list[str]:
     if not isinstance(v, list):
         return []
     return [str(x).strip() for x in v if str(x).strip()][:limit]
 
 
-def normalize(data: dict) -> dict:
-    dims = []
+def normalize(data: dict, hexa: list[dict] | None = None) -> dict:
+    """Scores always come from measurement (`hexa`); the model only contributes comments."""
     by_name = {}
     for d in data.get("dimensions") or []:
         if isinstance(d, dict) and d.get("name"):
             by_name[str(d["name"]).strip()] = d
-    for name in DIMENSIONS:
-        d = by_name.get(name) or {}
-        dims.append({"name": name, "score": _score(d.get("score")), "comment": str(d.get("comment") or "").strip()})
+    hexa = hexa or [{"name": n, "score": None} for n in DIMENSIONS]
+    dims = []
+    for h in hexa:
+        d = by_name.get(h["name"]) or {}
+        dims.append({"name": h["name"], "score": h.get("score"), "comment": str(d.get("comment") or "").strip()})
     courses = []
     for c in data.get("courses") or []:
         if isinstance(c, dict) and (c.get("name") or c.get("detail")):
@@ -117,7 +134,7 @@ def normalize(data: dict) -> dict:
     out = {
         "ntrp": str(data.get("ntrp") or "").strip() or None,
         "ntrp_note": str(data.get("ntrp_note") or "").strip(),
-        "score": _score(data.get("score")),
+        "score": overall(dims),
         "headline": str(data.get("headline") or "").strip(),
         "summary": str(data.get("summary") or "").strip(),
         "dimensions": dims,
@@ -136,13 +153,14 @@ def write_report(views: list[dict], technique: str, player: str = "") -> dict:
     if not cursor_client.available():
         raise RuntimeError("报告服务未配置（CURSOR_API_KEY / CURSOR_SANDBOX_REPO_URL）")
     prompt = build_prompt(views, technique, player)
+    hexa = merge_hexagon(views)
     text, status, sec = cursor_client.ask(prompt)
     parsed = parse(text)
     print(f"[report] {status} in {sec:.1f}s json={bool(parsed)}", flush=True)
     if not parsed:
         raise RuntimeError("AI 报告生成超时，请点「重新生成报告」" if status == "TIMEOUT" else "AI 报告格式异常，请点「重新生成报告」")
     try:
-        out = normalize(parsed)
+        out = normalize(parsed, hexa)
     except ValueError as exc:
         raise RuntimeError("AI 报告不完整，请点「重新生成报告」") from exc
     out["model"] = cursor_client.model_id()

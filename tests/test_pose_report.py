@@ -63,13 +63,17 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(parse('好的 {"a": 2} 完'), {"a": 2})
         self.assertIsNone(parse("no json"))
 
-    def test_normalize_clamps_and_fills(self):
-        out = normalize({"summary": "不错", "score": 7, "dimensions": [{"name": "引拍", "score": 3.3, "comment": "x"}],
-                         "strengths": ["a", ""], "courses": ["正手专项"]})
-        self.assertEqual(out["score"], 5.0)
+    def test_normalize_keeps_measured_scores(self):
+        hexa = [{"name": n, "score": 3.0 + i * 0.2} for i, n in enumerate(DIMENSIONS)]
+        hexa[5]["score"] = None
+        # The model tries to override a score; it must be ignored.
+        out = normalize({"summary": "不错", "score": 1, "dimensions": [{"name": "重心控制", "score": 1, "comment": "站稳"}],
+                         "strengths": ["a", ""], "courses": ["正手专项"]}, hexa)
         self.assertEqual([d["name"] for d in out["dimensions"]], list(DIMENSIONS))
-        self.assertEqual(out["dimensions"][0]["score"], 3.5)
-        self.assertIsNone(out["dimensions"][1]["score"])
+        self.assertEqual(out["dimensions"][1]["score"], 3.2)
+        self.assertEqual(out["dimensions"][1]["comment"], "站稳")
+        self.assertIsNone(out["dimensions"][5]["score"])
+        self.assertEqual(out["score"], 3.4)  # mean of the five scored dimensions
         self.assertEqual(out["strengths"], ["a"])
         self.assertEqual(out["courses"][0]["name"], "正手专项")
 
@@ -82,8 +86,11 @@ class ReportTest(unittest.TestCase):
                 "summary": {"n_swings": 1}, "swings": [{"index": 1, "stroke_label": "正手", "contact_t": 1.2,
                 "wrist_kmh": 55.0, "elbow_takeback": 90, "elbow_contact": 150, "elbow_follow": 100,
                 "knee_contact": 160, "cog_level": "稳定", "takeback_level": "正常"}]}
+        view["hexagon"] = [{"key": "balance", "name": "重心控制", "short": "重心", "score": 4.2, "basis": "髋部晃动约躯干的 4%"}]
         p = build_prompt([view], "forehand", "小明")
         self.assertIn("小明", p)
+        self.assertIn('"分":4.2', p)
+        self.assertNotIn("琪哆", p)
         self.assertIn("正手定点球", p)
         self.assertIn('"手腕km/h":55.0', p)
 

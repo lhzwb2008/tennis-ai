@@ -3,109 +3,119 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>QIDO TENNIS AI 智能测评</title>
+<title>AI 挥拍测评 · 涨球乐</title>
+<meta name="description" content="涨球乐：上传训练录像，自动生成骨骼分析视频和 AI 教练报告。" />
+<link rel="icon" href="icon.png" type="image/png" />
+<link rel="apple-touch-icon" href="icon.png" />
 <style>
   :root {
-    --bg: #070b10; --panel: #0f1620; --line: #1e2a38; --text: #eaf2f8; --muted: #8798a8;
-    --cyan: #28e1ff; --pink: #ff46dc; --lime: #aaff5a; --ball: #e6f03c; --bad: #ff7a7a;
+    --bg: #fff; --card: #f8fafc; --text: #0f172a; --muted: #64748b; --border: #e2e8f0; --soft: #f1f5f9;
+    --primary: #0d9488; --primary-2: #14b8a6; --primary-soft: #ccfbf1; --bad: #ef4444; --ball: #d9f99d;
   }
   * { box-sizing: border-box; }
   html, body { overflow-x: hidden; }
-  body { margin: 0; background: radial-gradient(1000px 500px at 80% -10%, rgba(40,225,255,.12), transparent 60%), var(--bg);
-    color: var(--text); font: 15px/1.6 "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif; }
-  .wrap { max-width: 980px; margin: 0 auto; padding: 20px 16px 60px; }
-  header { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
-  .logo { width: 34px; height: 34px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fbffb8, var(--ball) 50%, #8a9a10);
-    box-shadow: 0 0 18px rgba(230,240,60,.5); }
-  header h1 { font-size: 19px; margin: 0; letter-spacing: .5px; }
-  header small { color: var(--muted); display: block; font-size: 12px; }
-  header a { margin-left: auto; color: var(--muted); font-size: 13px; text-decoration: none; }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; margin-bottom: 14px; }
-  h2 { font-size: 16px; margin: 0 0 12px; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.6 "Inter", "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif; -webkit-font-smoothing: antialiased; }
+  .top { position: sticky; top: 0; z-index: 10; height: 56px; background: var(--bg); border-bottom: 1px solid var(--border); }
+  .top .in { max-width: 920px; height: 100%; margin: 0 auto; padding: 0 16px; display: flex; align-items: center; gap: 8px; }
+  .top img { width: 32px; height: 32px; border-radius: 8px; }
+  .top b { font-size: 18px; }
+  .top span { color: var(--muted); font-size: 13px; margin-left: 4px; }
+  .top a { margin-left: auto; color: var(--primary); font-size: 14px; text-decoration: none; font-weight: 600; }
+  .wrap { max-width: 920px; margin: 0 auto; padding: 16px 16px 56px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 18px; margin-bottom: 14px; }
+  .hero-card { background: linear-gradient(135deg, var(--primary), #0f766e); color: #fff; border: 0; }
+  h2 { font-size: 17px; margin: 0 0 12px; }
   h3 { font-size: 14px; margin: 14px 0 6px; color: var(--muted); font-weight: 600; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .grid2 > * { min-width: 0; }
   @media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } }
-  .drop { display: block; border: 1.5px dashed #2c3e52; border-radius: 12px; padding: 16px; cursor: pointer; text-align: center; transition: .15s; }
-  .drop:hover, .drop.has { border-color: var(--cyan); background: rgba(40,225,255,.05); }
+  .drop { display: block; background: var(--bg); border: 1.5px dashed #cbd5e1; border-radius: 12px; padding: 18px 14px; cursor: pointer; text-align: center; transition: .15s; }
+  .drop:hover, .drop.has { border-color: var(--primary); background: #f0fdfa; }
   .drop b { display: block; font-size: 15px; }
   .drop span { color: var(--muted); font-size: 12px; word-break: break-all; }
   .drop input { display: none; }
   .row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; align-items: center; }
-  select, input[type=text] { background: #0a1018; color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font: inherit; }
+  select, input[type=text] { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; font: inherit; max-width: 100%; }
   input[type=text] { flex: 1; min-width: 0; width: 100%; }
-  select { max-width: 100%; }
-  .grid2 > * { min-width: 0; }
   button { font: inherit; border: 0; border-radius: 10px; padding: 11px 18px; cursor: pointer; font-weight: 600; }
-  .primary { background: linear-gradient(90deg, var(--cyan), var(--lime)); color: #04121a; }
-  .primary:disabled { opacity: .45; cursor: not-allowed; }
-  .ghost { background: transparent; color: var(--muted); border: 1px solid var(--line); }
+  .primary { background: var(--primary); color: #fff; }
+  .primary:disabled { opacity: .4; cursor: not-allowed; }
+  .ghost { background: var(--soft); color: var(--text); }
   .hint { color: var(--muted); font-size: 12px; margin-top: 10px; }
+  .hint a { color: var(--primary); }
   .err { color: var(--bad); margin-top: 10px; font-size: 14px; }
-  .bar { height: 8px; border-radius: 6px; background: #142030; overflow: hidden; }
-  .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--cyan), var(--pink)); transition: width .4s; }
+  .bar { height: 8px; border-radius: 6px; background: var(--soft); overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--primary), var(--primary-2)); transition: width .4s; }
   .prog-msg { display: flex; justify-content: space-between; color: var(--muted); font-size: 13px; margin-top: 8px; }
   .hero { display: grid; grid-template-columns: auto 1fr; gap: 18px; align-items: center; }
-  .score { width: 112px; height: 112px; border-radius: 50%; display: grid; place-items: center; text-align: center;
-    background: conic-gradient(var(--lime) calc(var(--p) * 1%), #17222f 0); position: relative; }
-  .score::before { content: ""; position: absolute; inset: 8px; background: var(--panel); border-radius: 50%; }
+  .score { width: 104px; height: 104px; border-radius: 50%; display: grid; place-items: center; text-align: center;
+    background: conic-gradient(var(--ball) calc(var(--p) * 1%), rgba(255,255,255,.18) 0); position: relative; }
+  .score::before { content: ""; position: absolute; inset: 8px; background: #0f766e; border-radius: 50%; }
   .score div { position: relative; }
-  .score b { font-size: 32px; line-height: 1; display: block; }
-  .score small { color: var(--muted); font-size: 11px; }
-  .tags { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
-  .tag { font-size: 12px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
-  .tag.ntrp { color: #04121a; background: var(--ball); border: 0; font-weight: 700; }
-  .headline { font-size: 18px; font-weight: 700; margin: 2px 0 4px; }
+  .score b { font-size: 30px; line-height: 1; display: block; }
+  .score small { opacity: .8; font-size: 11px; }
+  .tags { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
+  .tag { font-size: 12px; padding: 2px 10px; border-radius: 999px; background: rgba(255,255,255,.16); }
+  .tag.ntrp { color: #134e4a; background: var(--ball); font-weight: 700; }
+  .headline { font-size: 19px; font-weight: 700; margin: 2px 0 4px; }
+  .hero-card .sub { opacity: .85; font-size: 14px; }
   .muted { color: var(--muted); }
-  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
-  .stat { background: #0a1018; border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+  .radar-wrap { display: grid; grid-template-columns: minmax(260px, 380px) 1fr; gap: 18px; align-items: center; }
+  @media (max-width: 680px) { .radar-wrap { grid-template-columns: 1fr; } }
+  .radar { width: 100%; max-width: 380px; margin: 0 auto; display: block; }
+  .dlist .d { padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .dlist .d:last-child { border-bottom: 0; }
+  .dlist .h { display: flex; justify-content: space-between; gap: 8px; }
+  .dlist .h b { color: var(--primary); }
+  .dlist small { color: var(--muted); display: block; font-size: 12px; }
+  .dlist p { margin: 2px 0 0; font-size: 14px; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  @media (max-width: 560px) { .stats { grid-template-columns: repeat(2, 1fr); } }
+  .stat { background: var(--bg); border: 1px solid var(--border); border-radius: 12px; padding: 12px; }
   .stat small { color: var(--muted); font-size: 12px; display: block; }
   .stat b { font-size: 22px; }
   .stat em { font-style: normal; color: var(--muted); font-size: 12px; margin-left: 4px; }
   video, .vposter { width: 100%; border-radius: 12px; background: #000; display: block; aspect-ratio: 16/9; }
-  .vposter { display: grid; place-items: center; color: var(--muted); font-size: 13px; border: 1px solid var(--line); }
+  .vposter { display: grid; place-items: center; color: #94a3b8; font-size: 13px; }
   .vlabel { font-size: 12px; color: var(--muted); margin: 8px 0 4px; }
-  .dims .d { display: grid; grid-template-columns: 70px 1fr 36px; gap: 10px; align-items: center; margin: 8px 0 2px; }
-  .dims .d .bar i { background: linear-gradient(90deg, var(--cyan), var(--lime)); }
-  .dims p { margin: 0 0 6px 80px; color: var(--muted); font-size: 13px; }
   ul { margin: 0; padding-left: 20px; } li { margin: 3px 0; }
   .cols3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
   @media (max-width: 760px) { .cols3 { grid-template-columns: 1fr; } }
-  .course { border-left: 3px solid var(--ball); padding: 4px 0 4px 12px; margin: 8px 0; }
+  .course { border-left: 3px solid var(--primary); padding: 4px 0 4px 12px; margin: 8px 0; background: var(--bg); border-radius: 0 8px 8px 0; }
   .shots { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
   .shots figure { margin: 0; flex: 0 0 200px; }
   .shots img { width: 200px; border-radius: 8px; display: block; }
   .shots figcaption { font-size: 12px; color: var(--muted); }
-  table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th, td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; background: var(--bg); }
+  th, td { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
   th { color: var(--muted); font-weight: 500; }
   .tablewrap { overflow-x: auto; }
-  .skel { height: 14px; border-radius: 6px; background: linear-gradient(90deg, #16212d, #22324a, #16212d); background-size: 200% 100%; animation: sh 1.2s infinite; margin: 8px 0; }
+  .skel { height: 14px; border-radius: 6px; background: linear-gradient(90deg, #eef2f6, #e2e8f0, #eef2f6); background-size: 200% 100%; animation: sh 1.2s infinite; margin: 8px 0; }
+  .hero-card .skel { background: linear-gradient(90deg, rgba(255,255,255,.15), rgba(255,255,255,.3), rgba(255,255,255,.15)); background-size: 200% 100%; }
   @keyframes sh { to { background-position: -200% 0; } }
   .actions { display: flex; gap: 10px; flex-wrap: wrap; }
-  .recent a { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; padding: 8px 0; border-bottom: 1px solid var(--line); color: var(--text); text-decoration: none; font-size: 14px; }
+  .recent a { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; padding: 9px 0; border-bottom: 1px solid var(--border); color: var(--text); text-decoration: none; font-size: 14px; }
+  .recent a:last-child { border-bottom: 0; }
   .recent a span { color: var(--muted); }
   .hide { display: none !important; }
-  footer { color: var(--muted); font-size: 12px; text-align: center; margin-top: 24px; }
+  .printcover { display: none; }
   @media print {
-    body { background: #fff; color: #111; }
-    .card { background: #fff; border-color: #ddd; break-inside: avoid; }
+    .top { position: static; }
     .noprint, video, .vposter { display: none !important; }
-    .muted, .stat small, h3, .dims p, th, .vlabel, .shots figcaption { color: #555 !important; }
-    .stat { background: #fafafa; border-color: #ddd; }
-    .score::before { background: #fff; }
+    .card { break-inside: avoid; }
+    .hero-card { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     .printcover { display: block !important; width: 100%; border-radius: 8px; }
   }
-  .printcover { display: none; }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header>
-    <div class="logo"></div>
-    <div><h1>QIDO TENNIS AI 智能测评</h1><small>琪哆网球俱乐部 · 骨骼识别 + AI 教练报告</small></div>
-    <a href="./" class="noprint" id="homeLink">新测评</a>
-  </header>
+<div class="top"><div class="in">
+  <img src="icon.png" alt="" /><b>涨球乐</b><span>AI 挥拍测评</span>
+  <a href="./" class="noprint">新测评</a>
+</div></div>
 
+<div class="wrap">
   <section id="upload" class="card">
     <h2>上传训练录像</h2>
     <div class="grid2">
@@ -124,7 +134,7 @@
       <input type="text" id="player" maxlength="30" placeholder="学员姓名（可选）" />
       <button class="primary" id="go" disabled>开始测评</button>
     </div>
-    <div class="hint">至少上传一段。支持 30/60/120/240fps，单段 500MB 以内。<a href="#" id="trySample" class="hide" style="color:var(--cyan)">没有录像？用样例试一下</a></div>
+    <div class="hint">至少上传一段。支持 30/60/120/240fps，单段 500MB 以内。<a href="#" id="trySample" class="hide">没有录像？用样例试一下</a></div>
     <div class="err hide" id="upErr"></div>
   </section>
 
@@ -140,14 +150,22 @@
   </section>
 
   <div id="report" class="hide">
-    <section class="card">
+    <section class="card hero-card">
       <div class="hero">
-        <div class="score" id="scoreRing" style="--p:0"><div><b id="score">–</b><small>5 分制</small></div></div>
+        <div class="score" id="scoreRing" style="--p:0"><div><b id="score">–</b><small>综合 / 5</small></div></div>
         <div>
           <div class="tags" id="tags"></div>
           <div class="headline" id="headline"><div class="skel" style="width:60%"></div></div>
-          <div class="muted" id="ntrpNote"></div>
+          <div class="sub" id="ntrpNote"></div>
         </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>六维能力</h2>
+      <div class="radar-wrap">
+        <svg class="radar" id="radar" viewBox="0 0 380 320"></svg>
+        <div class="dlist" id="dlist"></div>
       </div>
     </section>
 
@@ -163,7 +181,7 @@
     </section>
 
     <section class="card" id="aiCard">
-      <h2>AI 教练报告</h2>
+      <h2>教练点评</h2>
       <div id="aiBody"></div>
     </section>
 
@@ -177,7 +195,6 @@
       <button class="ghost" onclick="location.href='./'">再测一次</button>
     </div>
   </div>
-  <footer>无锡市新吴区净慧西道139号卓品智能产业园 · 199-0619-6050</footer>
 </div>
 
 <script>
@@ -283,7 +300,7 @@ async function poll() {
   if (st.status === "error") {
     $("progTitle").textContent = "分析失败";
     clearInterval(timer);
-    $("progMsg").innerHTML = `${esc(st.message)} · <a href="./" style="color:var(--cyan)">重新上传</a>`;
+    $("progMsg").innerHTML = `${esc(st.message)} · <a href="./" style="color:var(--primary)">重新上传</a>`;
   }
   const report = st.data_ready || st.status === "done" || st.stage === "render" || st.stage === "ai"
     ? await getJSON(`api/jobs/${jobId}/report`).catch(() => null) : null;
@@ -302,30 +319,61 @@ function stat(label, value, unit, sub) {
   return `<div class="stat"><small>${label}</small><b>${value}</b>${unit ? `<em>${unit}</em>` : ""}${sub ? `<small>${sub}</small>` : ""}</div>`;
 }
 
+function radarSVG(dims) {
+  const cx = 190, cy = 158, R = 100, n = dims.length;
+  const pt = (i, r) => {
+    const a = -Math.PI / 2 + (i * 2 * Math.PI) / n;
+    return [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+  };
+  const poly = (r) => dims.map((_, i) => pt(i, r).map((v) => v.toFixed(1)).join(",")).join(" ");
+  let s = "";
+  for (let k = 1; k <= 5; k++) s += `<polygon points="${poly((R * k) / 5)}" fill="${k % 2 ? "#f8fafc" : "#fff"}" stroke="#e2e8f0" />`;
+  dims.forEach((_, i) => { const [x, y] = pt(i, R); s += `<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="#e2e8f0" />`; });
+  const val = dims.map((d, i) => pt(i, (R * Math.max(0, d.score || 0)) / 5).map((v) => v.toFixed(1)).join(",")).join(" ");
+  s += `<polygon points="${val}" fill="rgba(13,148,136,.22)" stroke="#0d9488" stroke-width="2.5" stroke-linejoin="round" />`;
+  dims.forEach((d, i) => {
+    const [x, y] = pt(i, (R * Math.max(0, d.score || 0)) / 5);
+    s += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="#fff" stroke="#0d9488" stroke-width="2" />`;
+    const [lx, ly] = pt(i, R + 26);
+    const anchor = Math.abs(lx - cx) < 8 ? "middle" : lx > cx ? "start" : "end";
+    s += `<text x="${lx.toFixed(1)}" y="${(ly - 2).toFixed(1)}" text-anchor="${anchor}" font-size="13" font-weight="600" fill="#0f172a">${esc(d.name)}</text>`;
+    s += `<text x="${lx.toFixed(1)}" y="${(ly + 14).toFixed(1)}" text-anchor="${anchor}" font-size="12" fill="#0d9488">${fmt(d.score, 1)}</text>`;
+  });
+  return s;
+}
+
 function renderReport(r) {
-  const key = JSON.stringify([r.views.map((v) => [v.video, v.cover]), r.ai && r.ai.status, r.ai && r.ai.score]);
+  const ai = r.ai || {};
+  const key = JSON.stringify([r.views.map((v) => [v.video, v.cover]), ai.status, ai.headline]);
   if (key === lastRender) return;
   const videosKey = JSON.stringify(r.views.map((v) => v.video));
   lastRender = key;
   $("report").classList.remove("hide");
-  const ai = r.ai || {};
   const date = (r.created_at || "").slice(0, 16).replace("T", " ");
+  const comments = {};
+  (ai.dimensions || []).forEach((d) => { comments[d.name] = d.comment; });
 
-  // hero
+  // hero: score comes from measurement, so it shows before the coach text
   const tags = [];
   if (ai.ntrp) tags.push(`<span class="tag ntrp">NTRP ${esc(ai.ntrp)}</span>`);
   if (r.player) tags.push(`<span class="tag">${esc(r.player)}</span>`);
   tags.push(`<span class="tag">${esc(r.technique_label)}</span>`, `<span class="tag">${esc(date)}</span>`);
   tags.push(`<span class="tag">${r.views.map((v) => esc(v.data.view_label)).join(" + ")}</span>`);
   $("tags").innerHTML = tags.join("");
+  $("score").textContent = fmt(r.score, 1);
+  $("scoreRing").style.setProperty("--p", (r.score || 0) * 20);
   if (ai.status === "done") {
-    $("score").textContent = fmt(ai.score, 1);
-    $("scoreRing").style.setProperty("--p", (ai.score || 0) * 20);
     $("headline").textContent = ai.headline || "测评完成";
     $("ntrpNote").textContent = ai.ntrp_note || "";
   } else if (ai.status === "error") {
     $("headline").textContent = `识别到 ${r.n_swings || 0} 拍`;
   }
+
+  // radar
+  const dims = r.hexagon || [];
+  $("radar").innerHTML = radarSVG(dims);
+  $("dlist").innerHTML = dims.map((d) => `<div class="d"><div class="h"><span>${esc(d.name)}</span><b>${fmt(d.score, 1)}</b></div>
+    <small>${esc(d.basis)}</small>${comments[d.name] ? `<p>${esc(comments[d.name])}</p>` : ""}</div>`).join("");
 
   // videos: rebuild only when a new video lands, so playback is not interrupted
   if ($("videos").dataset.key !== videosKey) $("videos").dataset.key = videosKey, $("videos").innerHTML = r.views.map((v) => `
@@ -334,19 +382,19 @@ function renderReport(r) {
       : `<div class="vposter">骨骼视频生成中…</div>`}
     ${v.cover_url ? `<img class="printcover" src="${esc(v.cover_url)}" alt="" />` : ""}`).join("");
 
-  // stats (first view with swings is the primary one)
+  // stats (view with the most swings is the primary one)
   const all = r.views.flatMap((v) => v.data.swings.map((s) => Object.assign({ view: v.data.view_label, tag: v.tag }, s)));
-  const primary = r.views.find((v) => v.data.swings.length) || r.views[0];
+  const primary = r.views.slice().sort((a, b) => b.data.swings.length - a.data.swings.length)[0];
   const S = primary.data.summary;
   const mix = Object.entries(S.shot_mix || {}).map(([k, n]) => `${k} ${n}`).join(" · ");
   const elbow = `${fmt(S.elbow_takeback && S.elbow_takeback.avg)}° → ${fmt(S.elbow_contact && S.elbow_contact.avg)}° → ${fmt(S.elbow_follow && S.elbow_follow.avg)}°`;
   $("stats").innerHTML = [
     stat("击球次数", r.n_swings || 0, "拍", mix),
-    stat("手腕速度 平均", fmt(S.wrist_kmh && S.wrist_kmh.avg), "km/h", `最高 ${fmt(S.wrist_kmh && S.wrist_kmh.max)} km/h`),
+    stat("预估球速", fmt(S.ball_kmh && S.ball_kmh.avg), "km/h", `最快 ${fmt(S.ball_kmh && S.ball_kmh.max)} km/h`),
+    stat("手腕速度", fmt(S.wrist_kmh && S.wrist_kmh.avg), "km/h", `最快 ${fmt(S.wrist_kmh && S.wrist_kmh.max)} km/h`),
     stat("肘关节角度", `<span style="font-size:16px">${elbow}</span>`, "", "引拍 → 击球 → 随挥"),
-    stat("重心稳定性", esc(S.cog_level || "–"), "", "5 级：非常稳定 → 非常不稳定"),
+    stat("重心稳定性", esc(S.cog_level || "–"), "", "非常稳定 → 非常不稳定"),
     stat("引拍幅度", esc(S.takeback_level || "–"), "", "充分 / 正常 / 不足"),
-    stat("持拍手 · 机位", esc(primary.data.handed_label), "", `${esc(primary.data.view_label)} · 识别率 ${fmt(primary.data.detect_rate * 100)}%`),
   ].join("");
 
   const shots = [];
@@ -354,39 +402,34 @@ function renderReport(r) {
     if (!v.video) continue;
     for (const s of v.data.swings.slice(0, 8)) {
       const f = `${v.tag}_s${String(s.index).padStart(2, "0")}_contact.jpg`;
-      shots.push(`<figure><img loading="lazy" src="jobs/${r.id}/${f}" alt="" /><figcaption>第 ${s.index} 拍 · ${esc(s.stroke_label)} · ${fmt(s.wrist_kmh)} km/h · 肘 ${fmt(s.elbow_contact)}°</figcaption></figure>`);
+      shots.push(`<figure><img loading="lazy" src="jobs/${r.id}/${f}" alt="" /><figcaption>第 ${s.index} 拍 · ${esc(s.stroke_label)} · 球速约 ${fmt(s.ball_kmh)} km/h</figcaption></figure>`);
     }
   }
   $("shotsWrap").classList.toggle("hide", !shots.length);
   $("shots").innerHTML = shots.join("");
 
-  // AI
+  // coach text
   if (ai.status === "pending") {
-    $("aiBody").innerHTML = `<div class="muted">AI 教练正在根据骨骼数据写报告…</div><div class="skel"></div><div class="skel" style="width:85%"></div><div class="skel" style="width:70%"></div>`;
+    $("aiBody").innerHTML = `<div class="muted">教练正在写点评…</div><div class="skel"></div><div class="skel" style="width:85%"></div><div class="skel" style="width:70%"></div>`;
   } else if (ai.status === "error") {
-    $("aiBody").innerHTML = `<div class="err">${esc(ai.message)}</div>${r.n_swings ? `<div class="row noprint"><button class="ghost" id="regen">重新生成报告</button></div>` : ""}`;
+    $("aiBody").innerHTML = `<div class="err">${esc(ai.message)}</div>${r.n_swings ? `<div class="row noprint"><button class="ghost" id="regen">重新生成点评</button></div>` : ""}`;
     const b = $("regen");
     if (b) b.onclick = async () => { b.disabled = true; await fetch(`api/jobs/${r.id}/ai`, { method: "POST" }); lastRender = ""; setTimeout(poll, 500); };
   } else {
     const list = (arr) => (arr && arr.length ? `<ul>${arr.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : `<div class="muted">–</div>`);
     $("aiBody").innerHTML = `
       <p style="margin-top:0">${esc(ai.summary)}</p>
-      <h3>五维评分</h3>
-      <div class="dims">${(ai.dimensions || []).map((d) => `
-        <div class="d"><span>${esc(d.name)}</span><div class="bar"><i style="width:${(d.score || 0) * 20}%"></i></div><b>${fmt(d.score, 1)}</b></div>
-        ${d.comment ? `<p>${esc(d.comment)}</p>` : ""}`).join("")}</div>
       <div class="cols3">
         <div><h3>做得好的</h3>${list(ai.strengths)}</div>
         <div><h3>需要改进</h3>${list(ai.problems)}</div>
         <div><h3>训练建议</h3>${list(ai.drills)}</div>
       </div>
-      ${ai.courses && ai.courses.length ? `<h3>课包推荐</h3>${ai.courses.map((c) => `<div class="course"><b>${esc(c.name)}</b><div class="muted">${esc(c.detail)}</div></div>`).join("")}` : ""}
-      <div class="hint">由 ${esc(ai.model)} 根据骨骼数据生成。速度、角度为单机位 2D 估算，供训练参考。</div>`;
+      ${ai.courses && ai.courses.length ? `<h3>课程推荐</h3>${ai.courses.map((c) => `<div class="course"><b>${esc(c.name)}</b><div class="muted">${esc(c.detail)}</div></div>`).join("")}` : ""}`;
   }
 
   // table
-  $("table").innerHTML = all.length ? `<table><tr><th>机位</th><th>拍</th><th>类型</th><th>时间</th><th>手腕 km/h</th><th>肘角 引拍/击球/随挥</th><th>膝角</th><th>重心</th><th>引拍</th></tr>
-    ${all.map((s) => `<tr><td>${esc(s.view)}</td><td>${s.index}</td><td>${esc(s.stroke_label)}</td><td>${fmt(s.contact_t, 1)}s</td><td>${fmt(s.wrist_kmh)}</td>
+  $("table").innerHTML = all.length ? `<table><tr><th>机位</th><th>拍</th><th>类型</th><th>时间</th><th>球速 km/h</th><th>手腕 km/h</th><th>肘角 引拍/击球/随挥</th><th>膝角</th><th>重心</th><th>引拍</th></tr>
+    ${all.map((s) => `<tr><td>${esc(s.view)}</td><td>${s.index}</td><td>${esc(s.stroke_label)}</td><td>${fmt(s.contact_t, 1)}s</td><td>${fmt(s.ball_kmh)}</td><td>${fmt(s.wrist_kmh)}</td>
     <td>${fmt(s.elbow_takeback)}° / ${fmt(s.elbow_contact)}° / ${fmt(s.elbow_follow)}°</td><td>${fmt(s.knee_contact)}°</td><td>${esc(s.cog_level)}</td><td>${esc(s.takeback_level)}</td></tr>`).join("")}</table>`
     : `<div class="muted">没有识别到挥拍</div>`;
 }

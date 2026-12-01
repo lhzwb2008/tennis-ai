@@ -1,4 +1,4 @@
-"""QIDO TENNIS AI: upload training video(s), get a skeleton video and a written report."""
+"""涨球乐 AI 挥拍测评: upload training video(s), get a skeleton video and a written report."""
 
 from __future__ import annotations
 
@@ -145,7 +145,7 @@ def _check_id(job_id: str) -> Path:
     return JOBS_DIR / job_id
 
 
-app = FastAPI(title="QIDO TENNIS AI")
+app = FastAPI(title="涨球乐 AI 挥拍测评")
 
 if os.environ.get("TENNIS_AI_NO_WORKER") != "1":
     _recover()
@@ -158,7 +158,7 @@ def health():
     with _lock:
         busy = sum(1 for j in _jobs.values() if j.get("status") in ("queued", "running"))
     return {"ok": True, "version": VERSION, "sample": SAMPLE.is_file(), "jobs_in_queue": busy,
-            "ai": cursor_client.available(), "model": cursor_client.model_id(), "techniques": TECHNIQUES}
+            "ai": cursor_client.available(), "techniques": TECHNIQUES}
 
 
 async def _save_upload(up: UploadFile, dst: Path) -> None:
@@ -228,7 +228,7 @@ def recent(limit: int = 12):
         ai = r.get("ai") or {}
         out.append({"id": j, "created_at": r.get("created_at"), "player": r.get("player"),
                     "technique_label": r.get("technique_label"), "n_swings": r.get("n_swings"),
-                    "score": ai.get("score"), "ntrp": ai.get("ntrp")})
+                    "score": r.get("score"), "ntrp": ai.get("ntrp")})
     return {"items": out}
 
 
@@ -286,6 +286,11 @@ def job_file(job_id: str, name: str):
     if target.parent != root or not target.is_file() or target.suffix not in (".mp4", ".jpg"):
         raise HTTPException(404, "文件不存在")
     return FileResponse(target, headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.get("/icon.png")
+def icon():
+    return FileResponse(STATIC / "icon.png", media_type="image/png", headers={"Cache-Control": "public, max-age=604800"})
 
 
 @app.get("/")

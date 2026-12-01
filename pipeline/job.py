@@ -20,10 +20,12 @@ from pipeline.env import ROOT, env_float
 from pipeline.metrics import analyze_track
 from pipeline.pose import PoseModel, Track, build_track, default_weights, fix_back_laterality, select_player
 from pipeline.render import Renderer, open_encoder, output_size
-from pipeline.report import TECHNIQUES, write_report
+from pipeline.hexagon import overall
+from pipeline.report import TECHNIQUES, merge_hexagon, write_report
 
 ProgressCb = Callable[[dict], None]
 ANALYSIS_MAX_FPS = 60.0
+BRAND = "涨球乐"
 
 _MODEL: PoseModel | None = None
 _MODEL_LOCK = threading.Lock()
@@ -126,7 +128,7 @@ def pose_pass(path: Path, view_hint: str | None, on_frac: Callable[[float], None
 
 def render_pass(path: Path, stride: int, track: Track, ana, out_dir: Path, tag: str, on_frac) -> dict:
     size = output_size(track.width, track.height)
-    renderer = Renderer(track, ana, size)
+    renderer = Renderer(track, ana, size, brand=BRAND)
     video = out_dir / f"skeleton_{tag}.mp4"
     proc = open_encoder(video, size[0], size[1], track.fps)
     want: dict[int, str] = {}
@@ -246,6 +248,9 @@ class Job:
         self.report["timings"]["pose_s"] = round(time.time() - t0, 1)
         total_swings = sum(len(t[2].swings) for t in tracks)
         self.report["n_swings"] = total_swings
+        hexa = merge_hexagon([v["data"] for v in self.report["views"]])
+        self.report["hexagon"] = hexa
+        self.report["score"] = overall(hexa)
         self.save()
         self.progress({"stage": "render", "progress": 62, "message": f"识别到 {total_swings} 拍，正在生成骨骼视频和 AI 报告…",
                        "data_ready": True})

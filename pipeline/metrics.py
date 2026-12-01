@@ -1,6 +1,6 @@
 """Swing detection and per-swing technique metrics from a pose track.
 
-Metrics follow the QIDO spec: elbow angle (takeback → contact → follow), wrist speed in km/h
+Metrics: elbow angle (takeback → contact → follow), wrist speed in km/h
 from camera geometry, centre-of-gravity stability (5 levels), takeback extent (3 levels),
 swing count.
 """
@@ -11,6 +11,7 @@ from dataclasses import asdict, dataclass, field
 
 import numpy as np
 
+from pipeline import hexagon
 from pipeline.pose import (
     L_ANKLE,
     L_ELBOW,
@@ -138,13 +139,26 @@ class Swing:
     takeback_ratio: float | None
     takeback_level: str
     direction: int  # +1 wrist moves to image right at contact, −1 to the left
+    # Signals behind the six-dimension radar (all body-relative, in torso lengths or seconds).
+    ball_kmh: float | None = None  # estimated from wrist speed
+    lift: float | None = None  # wrist rise from contact to follow-through (low-to-high → topspin)
+    stance: float | None = None  # ankle spread at contact
+    feet: float | None = None  # mean ankle speed in the second before the takeback
+    contact_front: float | None = None  # wrist ahead of hip centre at contact (side view only)
+    forward_s: float | None = None  # takeback → contact
+    smooth: float | None = None  # share of forward-swing frames where wrist speed keeps rising
 
     def public(self) -> dict:
         d = asdict(self)
         for k, v in list(d.items()):
             if isinstance(v, float):
-                d[k] = round(v, 3) if k in ("cog_index", "takeback_ratio", "contact_t") else round(v, 1)
+                d[k] = round(v, 1) if k in _ONE_DECIMAL else round(v, 3)
         return d
+
+
+_ONE_DECIMAL = {"elbow_takeback", "elbow_contact", "elbow_follow", "knee_contact", "wrist_kmh", "ball_kmh"}
+# Racket head ≈ 2× wrist speed (longer lever from the shoulder); a groundstroke leaves the strings ≈ 1.1× head speed.
+BALL_PER_WRIST = 2.2
 
 
 @dataclass
@@ -197,9 +211,11 @@ class Analysis:
             "cog_level": cog_level(float(np.mean(cog_vals))) if cog_vals else None,
             "takeback": mode("takeback_level", TAKEBACK_LEVELS),
             "takeback_level": takeback_level(float(np.mean(tb_vals))) if tb_vals else None,
+            "ball_kmh": stat("ball_kmh"),
         }
 
     def public(self) -> dict:
+        swings = [s.public() for s in self.swings]
         return {
             "view": self.view,
             "view_label": self.view_label,
@@ -211,7 +227,8 @@ class Analysis:
             "scale_source": self.scale_source,
             "detect_rate": round(self.detect_rate, 3),
             "summary": self.summary(),
-            "swings": [s.public() for s in self.swings],
+            "swings": swings,
+            "hexagon": hexagon.score(swings, self.view),
         }
 
 
@@ -353,6 +370,21 @@ def analyze_track(track: Track, stroke_mode: str = "auto", view: str | None = No
         if peak_kmh is not None:
             peak_kmh = min(peak_kmh, MAX_KMH)
 
+        def nz(v):
+            return float(v) if v is not None and np.isfinite(v) else None
+
+        lift = nz((xy[ci, hw, 1] - xy[fi, hw, 1]) / torso)
+        ank = np.linalg.norm(xy[ci, L_ANKLE] - xy[ci, R_ANKLE]) / torso
+        f0 = max(0, ti - int(fps))
+        ank_v = np.concatenate([speed_series(xy[f0:ti + 1, L_ANKLE], fps), speed_series(xy[f0:ti + 1, R_ANKLE], fps)])
+        feet = float(np.nanmean(ank_v) / torso) if np.isfinite(ank_v).sum() >= 3 else None
+        front = None
+        if view == "side":
+            front = nz((xy[ci, hw, 0] - hip_mid[ci, 0]) * direction / torso)
+        fwd = hit_v[ti:ci + 1]
+        dv = np.diff(fwd[np.isfinite(fwd)])
+        smooth = float(np.mean(dv > 0)) if dv.size >= 2 else None
+
         stroke = _classify(track, view, handed, ci, direction, stroke_mode)
         pad0, pad1 = int(0.25 * fps), int(0.35 * fps)
         swings.append(
@@ -376,6 +408,13 @@ def analyze_track(track: Track, stroke_mode: str = "auto", view: str | None = No
                 takeback_ratio=behind,
                 takeback_level=takeback_level(behind) if behind is not None else "看不清",
                 direction=direction,
+                ball_kmh=None if peak_kmh is None else min(peak_kmh * BALL_PER_WRIST, 220.0),
+                lift=lift,
+                stance=nz(ank),
+                feet=feet,
+                contact_front=front,
+                forward_s=(ci - ti) / fps,
+                smooth=smooth,
             )
         )
 
