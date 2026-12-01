@@ -1,0 +1,15 @@
+[Unit]
+Description=QIDO TENNIS AI 智能测评 v3
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/root/workspace/qido-tennis
+ExecStart=/root/workspace/qido-tennis/.venv/bin/uvicorn web.app:app --host 127.0.0.1 --port 27118
+Restart=always
+RestartSec=4
+Environment=PYTHONUNBUFFERED=1
+EnvironmentFile=-/root/workspace/qido-tennis/.env
+
+[Install]
+WantedBy=multi-user.target

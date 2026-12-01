@@ -1,16 +1,13 @@
-{
-	# 80 仍给 nginx（IP 访问 /tennis-ai/）；证书走 TLS-ALPN（443）
-	http_port 27180
-	https_port 443
-	auto_https disable_redirects
-}
-
-https://tennis.47.93.203.28.sslip.io {
+# 追加到服务器 /etc/caddy/Caddyfile（与 tennis / macau / arena 同模式，证书走 TLS-ALPN）
+https://qido.47.93.203.28.sslip.io {
 	encode gzip
+	request_body {
+		max_size 1100MB
+	}
 	tls {
 		issuer acme {
 			disable_http_challenge
 		}
 	}
-	reverse_proxy 127.0.0.1:27116
+	reverse_proxy 127.0.0.1:27118
 }
