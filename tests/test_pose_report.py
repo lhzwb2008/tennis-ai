@@ -91,7 +91,7 @@ class ReportTest(unittest.TestCase):
         self.assertIn("小明", p)
         self.assertIn('"分":4.2', p)
         self.assertNotIn("琪哆", p)
-        self.assertIn("正手定点球", p)
+        self.assertIn("训练内容：正手", p)
         self.assertIn('"手腕km/h":55.0', p)
 
 

@@ -7,16 +7,19 @@ import re
 
 import numpy as np
 
-from pipeline import cursor_client
+from pipeline import checks, cursor_client
 from pipeline.hexagon import DIMENSIONS as HEX
 from pipeline.hexagon import overall
 
 DIMENSIONS = tuple(name for _, name, _ in HEX)
-TECHNIQUES = {
-    "auto": "自动识别",
-    "forehand": "正手定点球",
-    "backhand": "反手定点球",
-    "serve": "发球",
+from pipeline.profile import AGES, HANDED, Profile
+
+# Per-kind coaching focus, so a one-handed backhand is not coached like a two-hander.
+KIND_FOCUS = {
+    "forehand": "正手：看非持拍手是否前伸、击球手臂是否舒展、收拍是否过肩。",
+    "backhand_one": "单手反拍：看引拍时非持拍手是否扶拍颈、击球时持拍手臂是否伸直、击球后两臂是否向两侧打开。不要用双反的标准（双手贴合）来要求。",
+    "backhand_two": "双手反拍：看击球时双手是否握在一起、引拍转体是否充分、收拍是否过肩。不要用单反的标准（手臂伸直、两臂打开）来要求。",
+    "serve": "发球：看击球点是否高过头顶、击球时手臂是否伸直、抛球时是否屈膝蓄力。正反手的站位和随挥标准不适用。",
 }
 
 
@@ -37,6 +40,7 @@ def _compact(view: dict) -> dict:
                 "重心": s["cog_level"],
                 "引拍幅度": s["takeback_level"],
                 "预估球速km/h": s.get("ball_kmh"),
+                "要点": {k: v for k, v in (s.get("checks") or {}).items() if v is not None},
             }
         )
     return {
@@ -45,6 +49,8 @@ def _compact(view: dict) -> dict:
         "时长s": view["duration_s"],
         "识别率": view["detect_rate"],
         "汇总": view["summary"],
+        "技术要点达成": [{"技术": g["label"], "要点": [f"{i['label']} {i['done']}/{i['total']} 拍" for i in g["items"]]}
+                     for g in view.get("checks") or []],
         "逐拍": swings,
     }
 
@@ -65,15 +71,25 @@ def merge_hexagon(views: list[dict]) -> list[dict]:
     return out
 
 
-def build_prompt(views: list[dict], technique: str, player: str = "") -> str:
+def build_prompt(views: list[dict], profile: Profile | str, player: str = "") -> str:
+    prof = profile if isinstance(profile, Profile) else Profile.parse(technique=profile)
     data = json.dumps([_compact(v) for v in views], ensure_ascii=False, separators=(",", ":"))
     hexa = merge_hexagon(views)
     radar = json.dumps([{"维度": d["name"], "分": d["score"], "依据": d["basis"]} for d in hexa], ensure_ascii=False, separators=(",", ":"))
-    who = f"学员：{player}。" if player else ""
+    facts = [f"学员：{player}" if player else "", AGES[prof.age],
+             f"自评水平 NTRP {prof.level}" if prof.level else "", HANDED[prof.handed] if prof.handed != "auto" else ""]
+    who = "，".join(f for f in facts if f) + "。"
+    kinds = sorted({s.get("kind") for v in views for s in v["swings"] if s.get("kind") in KIND_FOCUS})
+    if not kinds:
+        kinds = {"forehand": ["forehand"], "serve": ["serve"]}.get(prof.technique) or (
+            (["forehand"] if prof.technique == "mixed" else []) + [checks.kind_of("backhand", prof.backhand)])
+    focus = "\n".join(f"- {KIND_FOCUS[k]}" for k in kinds) or "-"
     return f"""你是资深网球教练。下面是从训练录像里测出来的骨骼数据和六维评分，请据此写一份测评报告。
 不要读写文件，不要运行任何命令，直接回答。
 
-{who}训练内容：{TECHNIQUES.get(technique, "定点球")}。
+{who}训练内容：{prof.technique_label}（学员上传时自己选的，以此为准）。
+这次重点看：
+{focus}
 数据说明：肘角单位是度（180 为伸直）；手腕速度、预估球速是按机位距离换算的估算值；重心分 5 级（非常稳定→非常不稳定）；引拍幅度分 3 级（充分/正常/不足）。
 六维评分（1–5 分，已由测量算好，不要改分）：{radar}
 逐拍数据：{data}
@@ -81,7 +97,9 @@ def build_prompt(views: list[dict], technique: str, player: str = "") -> str:
 要求：
 - 只根据数据写，数据里没有的不要编。引用 1–3 个关键数字即可，不要罗列全部。
 - 语气鼓励、具体，学员和家长都能看懂。短句，大白话。
-- NTRP 按定点球技术动作给出一个保守估计（如 2.5、3.0），宁低勿高。
+- NTRP 按定点球技术动作给出一个保守估计（如 2.5、3.0），宁低勿高；学员有自评水平时，在 ntrp_note 里说明和自评的差别。
+- 少儿和青少年按同龄标准评价，用词更简单、多鼓励。
+- 技术要点达成情况要在 problems 或 strengths 里体现。
 - 六个维度各写一句点评，说清看到了什么、怎么改；分数为空的维度写"这次数据不够"。
 - 课包推荐 2–3 条，写清练什么、练多久。
 
@@ -148,7 +166,7 @@ def normalize(data: dict, hexa: list[dict] | None = None) -> dict:
     return out
 
 
-def write_report(views: list[dict], technique: str, player: str = "") -> dict:
+def write_report(views: list[dict], technique: Profile | str, player: str = "") -> dict:
     """Blocking call. Returns {"status": "done", ...report} or raises RuntimeError."""
     if not cursor_client.available():
         raise RuntimeError("报告服务未配置（CURSOR_API_KEY / CURSOR_SANDBOX_REPO_URL）")

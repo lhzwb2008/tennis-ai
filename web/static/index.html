@@ -91,6 +91,19 @@
   .actions { display: flex; gap: 10px; flex-wrap: wrap; }
   .recent a { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; padding: 8px 0; border-bottom: 1px solid var(--line); color: var(--text); text-decoration: none; font-size: 14px; }
   .recent a span { color: var(--muted); }
+  .opts { display: grid; gap: 10px; margin-top: 14px; }
+  .opt { display: grid; grid-template-columns: 72px 1fr; gap: 10px; align-items: center; }
+  .opt label { color: var(--muted); font-size: 13px; }
+  @media (max-width: 480px) { .opt { grid-template-columns: 1fr; gap: 4px; } }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chips button { padding: 6px 12px; font-weight: 500; font-size: 14px; background: #0a1018; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; }
+  .chips button.on { color: #04121a; background: linear-gradient(90deg, var(--cyan), var(--lime)); border-color: transparent; font-weight: 600; }
+  .checks { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+  .checks .grp { background: #0a1018; border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+  .checks .grp b { display: block; margin-bottom: 6px; }
+  .checks .it { display: grid; grid-template-columns: 1fr 56px; gap: 8px; align-items: center; font-size: 14px; margin: 6px 0 2px; }
+  .checks .it span:last-child { text-align: right; color: var(--muted); font-size: 13px; }
+  .checks .bar { height: 6px; }
   .hide { display: none !important; }
   .printcover { display: none; }
   @media print {
@@ -119,13 +132,25 @@
       <label class="drop" id="dropBack"><input type="file" accept="video/*" id="fBack" />
         <b>背面录像（可选）</b><span>底线后 4m 正对中线，高 1.25m</span></label>
     </div>
+    <div class="opts">
+      <div class="opt"><label>技术动作</label><div class="chips" data-name="technique">
+        <button type="button" data-v="forehand" class="on">正手</button><button type="button" data-v="backhand">反手</button>
+        <button type="button" data-v="serve">发球</button><button type="button" data-v="mixed">正反手都有</button></div></div>
+      <div class="opt hide" id="optBackhand"><label>反手类型</label><div class="chips" data-name="backhand">
+        <button type="button" data-v="two" class="on">双手反拍</button><button type="button" data-v="one">单手反拍</button></div></div>
+      <div class="opt"><label>持拍手</label><div class="chips" data-name="handed">
+        <button type="button" data-v="right" class="on">右手</button><button type="button" data-v="left">左手</button>
+        <button type="button" data-v="auto">不确定</button></div></div>
+      <div class="opt"><label>年龄段</label><div class="chips" data-name="age">
+        <button type="button" data-v="adult" class="on">成人</button><button type="button" data-v="teen">13–17 岁</button>
+        <button type="button" data-v="kid">12 岁及以下</button></div></div>
+      <div class="opt"><label>自评水平</label><div class="chips" data-name="level">
+        <button type="button" data-v="" class="on">不清楚</button><button type="button" data-v="2.0">2.0</button>
+        <button type="button" data-v="2.5">2.5</button><button type="button" data-v="3.0">3.0</button>
+        <button type="button" data-v="3.5">3.5</button><button type="button" data-v="4.0">4.0</button>
+        <button type="button" data-v="4.5">4.5+</button></div></div>
+    </div>
     <div class="row">
-      <select id="tech">
-        <option value="auto">技术类型：自动识别</option>
-        <option value="forehand">正手定点球</option>
-        <option value="backhand">反手定点球</option>
-        <option value="serve">发球</option>
-      </select>
       <input type="text" id="player" maxlength="30" placeholder="学员姓名（可选）" />
       <button class="primary" id="go" disabled>开始测评</button>
     </div>
@@ -162,6 +187,11 @@
         <svg class="radar" id="radar" viewBox="0 0 380 320"></svg>
         <div class="dlist" id="dlist"></div>
       </div>
+    </section>
+
+    <section class="card" id="checksCard">
+      <h2>技术要点</h2>
+      <div class="checks" id="checks"></div>
     </section>
 
     <section class="card">
@@ -208,6 +238,19 @@ function pickFile(input, drop) {
   });
 }
 pickFile($("fSide"), $("dropSide"));
+const choice = {};
+document.querySelectorAll(".chips").forEach((g) => {
+  const name = g.dataset.name;
+  choice[name] = g.querySelector(".on").dataset.v;
+  g.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    g.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+    choice[name] = b.dataset.v;
+    if (name === "technique") $("optBackhand").classList.toggle("hide", !["backhand", "mixed"].includes(b.dataset.v));
+  });
+});
+function appendChoices(fd) { for (const [k, v] of Object.entries(choice)) fd.append(k, v); }
 pickFile($("fBack"), $("dropBack"));
 
 function showErr(msg) { const e = $("upErr"); e.textContent = msg; e.classList.toggle("hide", !msg); }
@@ -255,7 +298,7 @@ $("go").onclick = () => {
   const fd = new FormData();
   if ($("fSide").files[0]) fd.append("side", $("fSide").files[0]);
   if ($("fBack").files[0]) fd.append("back", $("fBack").files[0]);
-  fd.append("technique", $("tech").value);
+  appendChoices(fd);
   fd.append("player", $("player").value);
   submit(fd);
 };
@@ -263,7 +306,7 @@ $("trySample").onclick = (e) => {
   e.preventDefault();
   const fd = new FormData();
   fd.append("sample", "1");
-  fd.append("technique", $("tech").value);
+  appendChoices(fd);
   fd.append("player", $("player").value);
   submit(fd);
 };
@@ -348,11 +391,18 @@ function renderReport(r) {
   const comments = {};
   (ai.dimensions || []).forEach((d) => { comments[d.name] = d.comment; });
 
+  const primary = r.views.slice().sort((a, b) => b.data.swings.length - a.data.swings.length)[0];
   // hero: score comes from measurement, so it shows before the coach text
   const tags = [];
   if (ai.ntrp) tags.push(`<span class="tag ntrp">NTRP ${esc(ai.ntrp)}</span>`);
   if (r.player) tags.push(`<span class="tag">${esc(r.player)}</span>`);
-  tags.push(`<span class="tag">${esc(r.technique_label)}</span>`, `<span class="tag">${esc(date)}</span>`);
+  const pf = r.profile || {};
+  tags.push(`<span class="tag">${esc(r.technique_label)}</span>`);
+  const handed = pf.handed === "auto" ? (primary.data.handed_label + "（自动判断）") : pf.handed_label;
+  if (handed) tags.push(`<span class="tag">${esc(handed)}</span>`);
+  if (pf.age && pf.age !== "adult") tags.push(`<span class="tag">${esc(pf.age_label)}</span>`);
+  if (pf.level) tags.push(`<span class="tag">自评 ${esc(pf.level)}</span>`);
+  tags.push(`<span class="tag">${esc(date)}</span>`);
   tags.push(`<span class="tag">${r.views.map((v) => esc(v.data.view_label)).join(" + ")}</span>`);
   $("tags").innerHTML = tags.join("");
   $("score").textContent = fmt(r.score, 1);
@@ -363,6 +413,22 @@ function renderReport(r) {
   } else if (ai.status === "error") {
     $("headline").textContent = `识别到 ${r.n_swings || 0} 拍`;
   }
+
+  // technique key points
+  const groups = {};
+  for (const v of r.views) for (const g of v.data.checks || []) {
+    const cur = groups[g.kind] || (groups[g.kind] = { label: g.label, n: 0, items: {} });
+    cur.n += g.n_swings;
+    for (const it of g.items) {
+      const c = cur.items[it.key] || (cur.items[it.key] = { label: it.label, done: 0, total: 0 });
+      c.done += it.done; c.total += it.total;
+    }
+  }
+  const gs = Object.values(groups);
+  $("checksCard").classList.toggle("hide", !gs.length);
+  $("checks").innerHTML = gs.map((g) => `<div class="grp"><b>${esc(g.label)} · ${g.n} 拍</b>${Object.values(g.items).map((it) =>
+    `<div class="it"><span>${esc(it.label)}</span><span>${it.total ? `${it.done}/${it.total}` : "看不清"}</span></div>
+     <div class="bar"><i style="width:${it.total ? Math.round((100 * it.done) / it.total) : 0}%"></i></div>`).join("")}</div>`).join("");
 
   // radar
   const dims = r.hexagon || [];
@@ -379,7 +445,6 @@ function renderReport(r) {
 
   // stats (view with the most swings is the primary one)
   const all = r.views.flatMap((v) => v.data.swings.map((s) => Object.assign({ view: v.data.view_label, tag: v.tag }, s)));
-  const primary = r.views.slice().sort((a, b) => b.data.swings.length - a.data.swings.length)[0];
   const S = primary.data.summary;
   const mix = Object.entries(S.shot_mix || {}).map(([k, n]) => `${k} ${n}`).join(" · ");
   const elbow = `${fmt(S.elbow_takeback && S.elbow_takeback.avg)}° → ${fmt(S.elbow_contact && S.elbow_contact.avg)}° → ${fmt(S.elbow_follow && S.elbow_follow.avg)}°`;

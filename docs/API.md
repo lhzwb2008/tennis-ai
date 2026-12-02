@@ -15,11 +15,18 @@
 |---|---|---|
 | `side` | 二选一 | 侧面录像文件 |
 | `back` | 二选一 | 背面录像文件 |
-| `technique` | 否 | `auto`（默认）/ `forehand` / `backhand` / `serve` |
+| `technique` | 否 | `forehand`（默认，正手）/ `backhand`（反手）/ `serve`（发球）/ `mixed`（正反手都有，系统自动区分每一拍） |
+| `backhand` | 否 | `two`（默认，双手反拍）/ `one`（单手反拍）。技术是反手或正反手都有时生效 |
+| `handed` | 否 | `right` / `left` / `auto`（不确定，系统判断）。默认 `auto`，网页默认选 `right` |
+| `age` | 否 | `adult`（默认）/ `teen`（13–17 岁）/ `kid`（12 岁及以下）。少儿和青少年的球速评分按同龄标准 |
+| `level` | 否 | 自评 NTRP：空（不清楚）/ `2.0` / `2.5` / `3.0` / `3.5` / `4.0` / `4.5` |
 | `player` | 否 | 学员姓名，最多 30 字 |
 | `brand` | 否 | `qido`（默认）/ `zhangqiu` |
 
 单个文件不超过 500MB。小程序一次 `wx.uploadFile` 只能传一个文件，所以小程序只传 `side` 一个文件即可。
+
+用户选的值优先于系统识别：选了左手就按左手分析，选了单手反拍就按单反的要点评价。
+各选项的中文名可以从 `GET /api/health` 返回的 `options` 里取，小程序直接用它渲染选择框。
 
 返回：`{"job_id": "6d8484f5dd5f"}`
 
@@ -49,6 +56,8 @@
 | `views[].video_url` | 骨骼分析视频（mp4），生成前为空 |
 | `views[].cover_url` | 封面图 |
 | `views[].data.summary` | 汇总：`wrist_kmh`、`ball_kmh`（avg/max/min）、肘角、`cog_level`、`takeback_level`、`shot_mix` |
+| `profile` | 用户提交的选项和中文名（`technique_label`、`handed_label`、`age_label` 等） |
+| `views[].data.checks[]` | 技术要点：每种技术一组（正手 / 单反 / 双反 / 发球），`items[]` 里每条要点的 `label`、达标拍数 `done`、可判断拍数 `total` |
 | `views[].data.swings[]` | 逐拍：`contact_t`、`stroke_label`、`wrist_kmh`、`ball_kmh`、肘角、`cog_level`、`takeback_level`、`contact_image_url` 等 |
 | `ai.status` | `pending` / `done` / `error` |
 | `ai.ntrp`、`ai.headline`、`ai.summary` | NTRP 估计、一句话结论、总评 |

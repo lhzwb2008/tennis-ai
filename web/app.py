@@ -27,7 +27,7 @@ from pipeline import brand as brands  # noqa: E402
 from pipeline import cursor_client, oss  # noqa: E402
 from pipeline.env import env  # noqa: E402
 from pipeline.job import Job, get_model  # noqa: E402
-from pipeline.report import TECHNIQUES  # noqa: E402
+from pipeline.profile import Profile, options  # noqa: E402
 
 VERSION = "3.0"
 JOBS_DIR = ROOT / "outputs" / "jobs"
@@ -73,7 +73,8 @@ def _run(job_id: str) -> None:
     _set(job_id, status="running", stage="pose", progress=2, message="开始识别骨骼…", started=time.time())
     try:
         videos = [(Path(p), v) for p, v in job["videos"]]
-        Job(job_dir, videos, job["technique"], job.get("player") or "", lambda p: _set(job_id, **p),
+        prof = Profile.from_dict(job.get("profile") or {"technique": job.get("technique")})
+        Job(job_dir, videos, prof, job.get("player") or "", lambda p: _set(job_id, **p),
             brand=job.get("brand") or brands.DEFAULT).run()
         _set(job_id, status="done", stage="done", progress=100, message="完成",
              elapsed_s=round(time.time() - job["started"], 1))
@@ -123,7 +124,7 @@ def _queue_position(job_id: str) -> int:
     return waiting.index(job_id) + 1 if job_id in waiting else 0
 
 
-def _submit(videos: list[tuple[str, str | None]], technique: str, player: str, job_id: str, keep: bool = False,
+def _submit(videos: list[tuple[str, str | None]], prof: Profile, player: str, job_id: str, keep: bool = False,
             brand: str = brands.DEFAULT) -> dict:
     with _lock:
         _jobs[job_id] = {
@@ -132,7 +133,8 @@ def _submit(videos: list[tuple[str, str | None]], technique: str, player: str, j
             "stage": "queued",
             "progress": 0,
             "message": "排队中…",
-            "technique": technique,
+            "technique": prof.technique,
+            "profile": prof.public(),
             "player": player,
             "brand": brand,
             "videos": videos,
@@ -171,7 +173,7 @@ def health():
     with _lock:
         busy = sum(1 for j in _jobs.values() if j.get("status") in ("queued", "running"))
     return {"ok": True, "version": VERSION, "sample": SAMPLE.is_file(), "jobs_in_queue": busy,
-            "ai": cursor_client.available(), "techniques": TECHNIQUES, "brands": list(brands.BRANDS)}
+            "ai": cursor_client.available(), "options": options(), "brands": list(brands.BRANDS)}
 
 
 async def _save_upload(up: UploadFile, dst: Path) -> None:
@@ -193,12 +195,16 @@ async def _save_upload(up: UploadFile, dst: Path) -> None:
 async def analyze(
     side: UploadFile | None = File(default=None),
     back: UploadFile | None = File(default=None),
-    technique: str = Form(default="auto"),
+    technique: str = Form(default="forehand"),
+    handed: str = Form(default="auto"),
+    backhand: str = Form(default="two"),
+    level: str = Form(default=""),
+    age: str = Form(default="adult"),
     player: str = Form(default=""),
     sample: str = Form(default="0"),
     brand: str = Form(default=brands.DEFAULT),
 ):
-    technique = technique if technique in TECHNIQUES else "auto"
+    prof = Profile.parse(technique, backhand, handed, level, age)
     brand = brands.get(brand).key
     player = player.strip()[:30]
     job_id = uuid.uuid4().hex[:12]
@@ -208,7 +214,7 @@ async def analyze(
         if not SAMPLE.is_file():
             raise HTTPException(400, "服务器上没有样例视频")
         job_dir.mkdir(parents=True)
-        return _submit([(str(SAMPLE), "side")], technique, player or "样例学员", job_id, keep=True, brand=brand)
+        return _submit([(str(SAMPLE), "side")], prof, player or "样例学员", job_id, keep=True, brand=brand)
 
     uploads = [(u, v) for u, v in ((side, "side"), (back, "back")) if u is not None and u.filename]
     if not uploads:
@@ -226,7 +232,7 @@ async def analyze(
     except HTTPException:
         shutil.rmtree(job_dir, ignore_errors=True)
         raise
-    return _submit(videos, technique, player, job_id, brand=brand)
+    return _submit(videos, prof, player, job_id, brand=brand)
 
 
 @app.get("/api/jobs")

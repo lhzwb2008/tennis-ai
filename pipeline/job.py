@@ -22,7 +22,8 @@ from pipeline.metrics import analyze_track
 from pipeline.pose import PoseModel, Track, build_track, default_weights, fix_back_laterality, select_player
 from pipeline.render import Renderer, open_encoder, output_size
 from pipeline.hexagon import overall
-from pipeline.report import TECHNIQUES, merge_hexagon, write_report
+from pipeline.profile import Profile
+from pipeline.report import merge_hexagon, write_report
 
 ProgressCb = Callable[[dict], None]
 ANALYSIS_MAX_FPS = 60.0
@@ -176,11 +177,12 @@ def render_pass(path: Path, stride: int, track: Track, ana, out_dir: Path, tag: 
 class Job:
     """Writes report.json as each stage lands so the page can show data before the AI text."""
 
-    def __init__(self, job_dir: Path, videos: list[tuple[Path, str | None]], technique: str, player: str,
+    def __init__(self, job_dir: Path, videos: list[tuple[Path, str | None]], technique: Profile | str, player: str,
                  progress: ProgressCb, brand: str = "qido"):
         self.dir = job_dir
         self.videos = videos
-        self.technique = technique if technique in TECHNIQUES else "auto"
+        self.profile = technique if isinstance(technique, Profile) else Profile.parse(technique=technique)
+        self.technique = self.profile.technique
         self.player = player
         self.progress = progress
         self.lock = threading.Lock()
@@ -189,7 +191,8 @@ class Job:
             "created_at": _now(),
             "player": player,
             "technique": self.technique,
-            "technique_label": TECHNIQUES[self.technique],
+            "technique_label": self.profile.technique_label,
+            "profile": self.profile.public(),
             "brand": get_brand(brand).key,
             "views": [],
             "ai": {"status": "pending"},
@@ -205,7 +208,7 @@ class Job:
     def _ai(self, views: list[dict]) -> None:
         t0 = time.time()
         try:
-            out = write_report(views, self.technique, self.player)
+            out = write_report(views, self.profile, self.player)
             with self.lock:
                 self.report["ai"] = {"status": "done", **out}
         except Exception as exc:  # noqa: BLE001 - surface any failure to the page
@@ -220,7 +223,8 @@ class Job:
     @classmethod
     def load(cls, job_dir: Path) -> "Job":
         report = json.loads((job_dir / "report.json").read_text(encoding="utf-8"))
-        job = cls(job_dir, [], report.get("technique") or "auto", report.get("player") or "", lambda _p: None)
+        prof = Profile.from_dict(report.get("profile") or {"technique": report.get("technique")})
+        job = cls(job_dir, [], prof, report.get("player") or "", lambda _p: None, brand=report.get("brand") or "qido")
         job.report = report
         return job
 
@@ -241,7 +245,7 @@ class Job:
 
             frac(0.0)
             track, meta = pose_pass(path, view_hint, frac)
-            ana = analyze_track(track, self.technique, view_hint)
+            ana = analyze_track(track, self.profile, view_hint)
             tag = ana.view if all(t[2].view != ana.view for t in tracks) else f"{ana.view}{k}"
             tracks.append((path, meta, ana, track, tag))
             self.report["views"].append({"tag": tag, "source": path.name, "meta": meta, "data": ana.public(),

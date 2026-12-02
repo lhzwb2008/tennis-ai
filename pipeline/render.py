@@ -122,6 +122,8 @@ class Renderer:
         self.size = (int(size[0]), int(size[1]))
         self.s = self.size[1] / float(track.height)
         self.brand = brand if isinstance(brand, Brand) else get_brand(brand)
+        if ana.hand_xy is None:
+            ana.hand_xy = track.xy[:, ana.hit_wrist]
         self.contacts = {sw.contact_i: sw for sw in ana.swings}
         self.swing_at = np.zeros(track.n, dtype=np.int32)  # swings completed so far
         for sw in ana.swings:
@@ -185,9 +187,8 @@ class Renderer:
         return out
 
     def _trail(self, img, i: int, k: float, width: int, glow_pass: bool = False) -> None:
-        hw = self.ana.hit_wrist
         lo = max(0, i - TRAIL)
-        pts = self.track.xy[lo:i + 1, hw] * self.s * k
+        pts = self.ana.hand_xy[lo:i + 1] * self.s * k
         for j in range(1, len(pts)):
             a, b = pts[j - 1], pts[j]
             if not (np.isfinite(a).all() and np.isfinite(b).all()):
@@ -203,8 +204,7 @@ class Renderer:
         ana = self.ana
         if ana.elbow is None or not np.isfinite(ana.elbow[i]):
             return
-        hw = ana.hit_wrist
-        he, hs = hw - 2, hw - 4
+        hs, he, hw = ana.arm
         p = self._pts(i)
         if not (np.isfinite(p[[hs, he, hw]]).all()):
             return
@@ -222,7 +222,7 @@ class Renderer:
             if sw is None:
                 continue
             k = (i - ci) / float(FLASH)
-            p = self.track.xy[ci, self.ana.hit_wrist] * self.s
+            p = self.ana.hand_xy[ci] * self.s
             if not np.isfinite(p).all():
                 continue
             c = tuple(p.astype(int))

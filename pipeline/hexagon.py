@@ -58,8 +58,8 @@ def _r1(x: float | None) -> float | None:
     return None if x is None else round(float(x), 1)
 
 
-def score(swings: list[dict], view: str) -> list[dict]:
-    """swings are Swing.public() dicts from one camera view."""
+def score(swings: list[dict], view: str, speed_scale: float = 1.0) -> list[dict]:
+    """swings are Swing.public() dicts from one camera view. speed_scale < 1 for children."""
     out: dict[str, tuple[float | None, str]] = {}
 
     # 动作稳定性：每拍之间速度、击球肘角、引拍幅度、前挥时长差多少。
@@ -76,7 +76,7 @@ def score(swings: list[dict], view: str) -> list[dict]:
 
     # 球速/旋转：手腕速度推算球速；随挥由低到高推算上旋。
     wk, lift, ball = _vals(swings, "wrist_kmh"), _vals(swings, "lift"), _vals(swings, "ball_kmh")
-    p = _blend([(lin(float(np.mean(wk)), 12, 40) if wk.size else None, 0.7),
+    p = _blend([(lin(float(np.mean(wk)), 12 * speed_scale, 40 * speed_scale) if wk.size else None, 0.7),
                 (lin(float(np.mean(lift)), 0.0, 0.9) if lift.size else None, 0.3)])
     basis = f"预估球速约 {np.mean(ball):.0f} km/h" if ball.size else "看不清手腕"
     if lift.size:

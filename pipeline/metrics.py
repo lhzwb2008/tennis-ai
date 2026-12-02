@@ -11,7 +11,8 @@ from dataclasses import asdict, dataclass, field
 
 import numpy as np
 
-from pipeline import hexagon
+from pipeline import checks, hexagon
+from pipeline.profile import Profile
 from pipeline.pose import (
     L_ANKLE,
     L_ELBOW,
@@ -147,6 +148,15 @@ class Swing:
     contact_front: float | None = None  # wrist ahead of hip centre at contact (side view only)
     forward_s: float | None = None  # takeback → contact
     smooth: float | None = None  # share of forward-swing frames where wrist speed keeps rising
+    # Technique key points (see pipeline/checks.py).
+    kind: str = "forehand"
+    wd_takeback: float | None = None  # distance between the two wrists, torso lengths
+    wd_contact: float | None = None
+    wd_follow: float | None = None
+    finish_height: float | None = None  # highest hand point after contact, above the shoulders (+)
+    contact_height: float | None = None  # hand above the nose at contact (+)
+    knee_load: float | None = None  # deepest knee bend before contact, degrees
+    checks: dict = field(default_factory=dict)
 
     def public(self) -> dict:
         d = asdict(self)
@@ -156,7 +166,7 @@ class Swing:
         return d
 
 
-_ONE_DECIMAL = {"elbow_takeback", "elbow_contact", "elbow_follow", "knee_contact", "wrist_kmh", "ball_kmh"}
+_ONE_DECIMAL = {"elbow_takeback", "elbow_contact", "elbow_follow", "knee_contact", "wrist_kmh", "ball_kmh", "knee_load"}
 # Racket head ≈ 2× wrist speed (longer lever from the shoulder); a groundstroke leaves the strings ≈ 1.1× head speed.
 BALL_PER_WRIST = 2.2
 
@@ -176,6 +186,10 @@ class Analysis:
     elbow: np.ndarray | None = None
     kmh: np.ndarray | None = None
     hit_wrist: int = R_WRIST
+    hand_xy: np.ndarray | None = None  # (T, 2) racket hand; midpoint of both wrists for a two-handed backhand
+    arm: tuple[int, int, int] = (R_SHOULDER, R_ELBOW, R_WRIST)
+    handed_source: str = "detected"
+    profile: Profile = field(default_factory=Profile)
 
     def summary(self) -> dict:
         sw = self.swings
@@ -226,9 +240,11 @@ class Analysis:
             "m_per_px": round(self.m_per_px, 5),
             "scale_source": self.scale_source,
             "detect_rate": round(self.detect_rate, 3),
+            "handed_source": self.handed_source,
             "summary": self.summary(),
             "swings": swings,
-            "hexagon": hexagon.score(swings, self.view),
+            "checks": checks.summarize(swings),
+            "hexagon": hexagon.score(swings, self.view, self.profile.speed_scale),
         }
 
 
@@ -279,30 +295,28 @@ def _infer_handed(lv: np.ndarray, rv: np.ndarray) -> str:
     return "left" if np.percentile(l, 97) > np.percentile(r, 97) * 1.15 else "right"
 
 
-def _classify(track: Track, view: str, handed: str, ci: int, direction: int, stroke_mode: str) -> str:
-    hw = R_WRIST if handed == "right" else L_WRIST
-    ow = L_WRIST if handed == "right" else R_WRIST
-    xy = track.xy
-    if stroke_mode == "serve":
-        return "overhead"
-    # Overhead: hitting wrist above the head at contact.
-    if np.isfinite(xy[ci, hw, 1]) and np.isfinite(xy[ci, NOSE, 1]) and xy[ci, hw, 1] < xy[ci, NOSE, 1] - 0.15 * max(torso_px(track), 1):
-        return "overhead"
-    if stroke_mode in ("forehand", "backhand"):
-        return stroke_mode
+def _wrist_gap(xy: np.ndarray, i: int, torso: float) -> float | None:
+    d = np.linalg.norm(xy[i, L_WRIST] - xy[i, R_WRIST]) / torso
+    return float(d) if np.isfinite(d) else None
+
+
+def _classify(view: str, handed: str, direction: int, gap_tb: float | None, gap_ct: float | None) -> str:
+    """Only used when the user says the clip mixes forehands and backhands.
+
+    Back view: a right-hander's forehand travels left → right, backhand right → left.
+    Side view: on a backhand the off hand stays on the racket during the takeback
+    (both one- and two-handed); on a forehand it points out toward the ball.
+    """
     if view == "back":
-        # From behind: a right-hander's forehand travels left → right, backhand right → left.
         fh_dir = 1 if handed == "right" else -1
         return "forehand" if direction == fh_dir else "backhand"
-    # Side view: two-handed backhand keeps the off hand close to the hitting hand.
-    d = np.linalg.norm(xy[ci, hw] - xy[ci, ow])
-    t = max(torso_px(track), 1.0)
-    if np.isfinite(d) and d < 0.35 * t:
+    if (gap_tb is not None and gap_tb < 0.55) or (gap_ct is not None and gap_ct < 0.4):
         return "backhand"
     return "forehand"
 
 
-def analyze_track(track: Track, stroke_mode: str = "auto", view: str | None = None) -> Analysis:
+def analyze_track(track: Track, stroke_mode: str | Profile = "mixed", view: str | None = None) -> Analysis:
+    prof = stroke_mode if isinstance(stroke_mode, Profile) else Profile.parse(technique=stroke_mode)
     fps = track.fps
     xy = track.xy
     n = track.n
@@ -313,13 +327,24 @@ def analyze_track(track: Track, stroke_mode: str = "auto", view: str | None = No
 
     lv = speed_series(xy[:, L_WRIST], fps)
     rv = speed_series(xy[:, R_WRIST], fps)
-    handed = _infer_handed(lv, rv)
+    if prof.handed in ("left", "right"):
+        handed, handed_src = prof.handed, "declared"
+    else:
+        handed, handed_src = _infer_handed(lv, rv), "detected"
     hw, he, hs = (R_WRIST, R_ELBOW, R_SHOULDER) if handed == "right" else (L_WRIST, L_ELBOW, L_SHOULDER)
-    hit_v = rv if handed == "right" else lv
+    ow = L_WRIST if handed == "right" else R_WRIST
+
+    # A two-handed backhand is driven by both hands: follow their midpoint.
+    hand = xy[:, hw].copy()
+    if prof.technique == "backhand" and prof.backhand == "two":
+        both = np.nanmean(np.stack([xy[:, hw], xy[:, ow]]), axis=0)
+        hand = np.where(np.isfinite(both), both, hand)
+    hit_v = speed_series(hand, fps)
 
     elbow = angle_deg(xy[:, hs], xy[:, he], xy[:, hw])
     knee_l = angle_deg(xy[:, L_HIP], xy[:, 13], xy[:, L_ANKLE])
     knee_r = angle_deg(xy[:, R_HIP], xy[:, 14], xy[:, R_ANKLE])
+    knee_min = np.fmin(knee_l, knee_r)
     kmh = np.minimum(hit_v * m_px * 3.6, MAX_KMH * 1.2)
 
     # Threshold in torso-lengths per second, so it does not depend on zoom.
@@ -332,14 +357,20 @@ def analyze_track(track: Track, stroke_mode: str = "auto", view: str | None = No
     pre = max(3, int(round(0.7 * fps)))
     post = max(3, int(round(0.55 * fps)))
 
+    def nz(v):
+        return float(v) if v is not None and np.isfinite(v) else None
+
+    def at(arr, i):
+        return nz(arr[i])
+
     swings: list[Swing] = []
     for ci in peaks:
         lo, hi = max(0, ci - pre), min(n - 1, ci + post)
-        vx = xy[min(ci + 1, n - 1), hw, 0] - xy[max(ci - 1, 0), hw, 0]
+        vx = hand[min(ci + 1, n - 1), 0] - hand[max(ci - 1, 0), 0]
         direction = 1 if (np.isfinite(vx) and vx >= 0) else -1
 
-        # Takeback: wrist furthest behind the shoulders, opposite to the swing direction.
-        rel = (xy[lo:ci + 1, hw, 0] - sh_mid[lo:ci + 1, 0]) * direction
+        # Takeback: hand furthest behind the shoulders, opposite to the swing direction.
+        rel = (hand[lo:ci + 1, 0] - sh_mid[lo:ci + 1, 0]) * direction
         if np.isfinite(rel).any():
             tb_rel = int(np.nanargmin(rel))
             ti = lo + tb_rel
@@ -358,40 +389,49 @@ def analyze_track(track: Track, stroke_mode: str = "auto", view: str | None = No
         seg = hip_mid[ti:fi + 1, 1]
         cog_idx = float(np.nanstd(seg) / torso) if np.isfinite(seg).sum() >= 3 else None
 
-        def at(arr, i):
-            v = arr[i]
-            return float(v) if np.isfinite(v) else None
-
-        knee = np.nanmin([knee_l[ci], knee_r[ci]]) if np.isfinite([knee_l[ci], knee_r[ci]]).any() else np.nan
-        # Peak wrist speed in a small window around contact.
+        knee = knee_min[ci]
         w0, w1 = max(0, ci - 2), min(n, ci + 3)
         win = kmh[w0:w1]
         peak_kmh = float(np.nanmax(win)) if np.isfinite(win).any() else None
         if peak_kmh is not None:
             peak_kmh = min(peak_kmh, MAX_KMH)
 
-        def nz(v):
-            return float(v) if v is not None and np.isfinite(v) else None
-
-        lift = nz((xy[ci, hw, 1] - xy[fi, hw, 1]) / torso)
+        lift = nz((hand[ci, 1] - hand[fi, 1]) / torso)
         ank = np.linalg.norm(xy[ci, L_ANKLE] - xy[ci, R_ANKLE]) / torso
         f0 = max(0, ti - int(fps))
         ank_v = np.concatenate([speed_series(xy[f0:ti + 1, L_ANKLE], fps), speed_series(xy[f0:ti + 1, R_ANKLE], fps)])
         feet = float(np.nanmean(ank_v) / torso) if np.isfinite(ank_v).sum() >= 3 else None
         front = None
         if view == "side":
-            front = nz((xy[ci, hw, 0] - hip_mid[ci, 0]) * direction / torso)
+            front = nz((hand[ci, 0] - hip_mid[ci, 0]) * direction / torso)
         fwd = hit_v[ti:ci + 1]
         dv = np.diff(fwd[np.isfinite(fwd)])
         smooth = float(np.mean(dv > 0)) if dv.size >= 2 else None
 
-        stroke = _classify(track, view, handed, ci, direction, stroke_mode)
+        gap_tb, gap_ct, gap_fo = _wrist_gap(xy, ti, torso), _wrist_gap(xy, ci, torso), _wrist_gap(xy, fi, torso)
+        after = hand[ci:hi + 1, 1]
+        finish = nz((sh_mid[ci, 1] - np.nanmin(after)) / torso) if np.isfinite(after).any() else None
+        reach = nz((xy[ci, NOSE, 1] - hand[ci, 1]) / torso)
+        load_seg = knee_min[lo:ci + 1]
+        knee_load = nz(np.nanmin(load_seg)) if np.isfinite(load_seg).any() else None
+
+        if prof.technique == "serve":
+            stroke = "overhead"
+        elif prof.technique in ("forehand", "backhand"):
+            stroke = prof.technique
+        else:
+            stroke = _classify(view, handed, direction, gap_tb, gap_ct)
+        kind = checks.kind_of(stroke, prof.backhand)
+        values = {"wd_takeback": gap_tb, "wd_contact": gap_ct, "wd_follow": gap_fo, "finish_height": finish,
+                  "contact_height": reach, "knee_load": knee_load, "elbow_contact": at(elbow, ci),
+                  "takeback_ratio": behind}
+
         pad0, pad1 = int(0.25 * fps), int(0.35 * fps)
         swings.append(
             Swing(
                 index=len(swings) + 1,
                 stroke=stroke,
-                stroke_label=STROKE_LABELS[stroke],
+                stroke_label=checks.KIND_LABELS[kind] if stroke == "backhand" else STROKE_LABELS[stroke],
                 contact_i=int(ci),
                 takeback_i=int(ti),
                 follow_i=int(fi),
@@ -401,7 +441,7 @@ def analyze_track(track: Track, stroke_mode: str = "auto", view: str | None = No
                 elbow_takeback=at(elbow, ti),
                 elbow_contact=at(elbow, ci),
                 elbow_follow=at(elbow, fi),
-                knee_contact=float(knee) if np.isfinite(knee) else None,
+                knee_contact=nz(knee),
                 wrist_kmh=peak_kmh,
                 cog_index=cog_idx,
                 cog_level=cog_level(cog_idx) if cog_idx is not None else "看不清",
@@ -415,6 +455,14 @@ def analyze_track(track: Track, stroke_mode: str = "auto", view: str | None = No
                 contact_front=front,
                 forward_s=(ci - ti) / fps,
                 smooth=smooth,
+                kind=kind,
+                wd_takeback=gap_tb,
+                wd_contact=gap_ct,
+                wd_follow=gap_fo,
+                finish_height=finish,
+                contact_height=reach,
+                knee_load=knee_load,
+                checks=checks.per_swing(kind, values),
             )
         )
 
@@ -431,4 +479,8 @@ def analyze_track(track: Track, stroke_mode: str = "auto", view: str | None = No
         elbow=elbow,
         kmh=np.minimum(kmh, MAX_KMH),
         hit_wrist=hw,
+        hand_xy=hand,
+        arm=(hs, he, hw),
+        handed_source=handed_src,
+        profile=prof,
     )
